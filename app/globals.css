@@ -1,0 +1,59 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+* { box-sizing: border-box; }
+body {
+  background: #070d0a;
+  color: #e6f2ea;
+  font-family: 'Inter', system-ui, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+}
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: #0e1813; }
+::-webkit-scrollbar-thumb { background: #1c2e24; border-radius: 3px; }
+
+.card { background: #0e1813; border-radius: 16px; border: 1px solid #1c2e24; }
+
+.input {
+  background: #0e1813;
+  border: 1px solid #1c2e24;
+  border-radius: 12px;
+  padding: 12px 14px;
+  font-size: 16px;            /* >=16px กัน iOS zoom ตอนโฟกัส */
+  color: white;
+  width: 100%;
+  outline: none;
+  transition: border-color 0.15s;
+}
+.input:focus { border-color: #22c55e; }
+.input::placeholder { color: #4b5d53; }
+
+.label { font-size: 12px; color: #8aa597; margin-bottom: 6px; display: block; }
+
+.btn-primary {
+  background: #22c55e;
+  color: #04130a;
+  font-weight: 800;
+  padding: 14px 18px;
+  border-radius: 14px;
+  border: none;
+  cursor: pointer;
+  font-size: 16px;
+  width: 100%;
+  transition: background 0.15s, transform 0.05s;
+}
+.btn-primary:active { transform: scale(0.98); }
+.btn-primary:hover { background: #16a34a; }
+.btn-primary:disabled { opacity: 0.5; }
+
+.btn-ghost {
+  background: #0e1813;
+  color: #e6f2ea;
+  font-weight: 600;
+  padding: 12px 16px;
+  border-radius: 12px;
+  border: 1px solid #1c2e24;
+  cursor: pointer;
+  font-size: 14px;
+}
