@@ -14,8 +14,8 @@ export default function Dashboard() {
   const router = useRouter()
   const [all, setAll] = useState<Run[]>([])
   const [name, setName] = useState('')
-  const [from, setFrom] = useState(monthStart())
-  const [to, setTo] = useState(todayStr())
+  const [from, setFrom] = useState('')   // ว่าง = ตั้งแต่แรก
+  const [to, setTo] = useState('')       // ว่าง = ถึงปัจจุบัน → ค่าเริ่มต้นโชว์ทั้งหมด
 
   const load = async () => {
     const list = await runsApi.getAll()
@@ -51,11 +51,7 @@ export default function Dashboard() {
     const e = new Date(n.getFullYear(), n.getMonth(), 0)
     setFrom(iso(s)); setTo(iso(e))
   }
-  const presetAll = () => {
-    if (!all.length) { presetThisMonth(); return }
-    const dates = all.map(r => r.date).sort()
-    setFrom(dates[0]); setTo(todayStr() > dates[dates.length - 1] ? todayStr() : dates[dates.length - 1])
-  }
+  const presetAll = () => { setFrom(''); setTo('') }
 
   const del = async (e: React.MouseEvent, r: Run) => {
     e.stopPropagation()
@@ -89,13 +85,15 @@ export default function Dashboard() {
         <div className="flex gap-2">
           <Chip active={isThisMonth} onClick={presetThisMonth}>เดือนนี้</Chip>
           <Chip onClick={presetPrevMonth}>เดือนก่อน</Chip>
-          <Chip onClick={presetAll}>ทั้งหมด</Chip>
+          <Chip active={!from && !to} onClick={presetAll}>ทั้งหมด</Chip>
         </div>
       </div>
 
       {/* กำไรช่วงที่เลือก */}
       <div className="card p-5">
-        <div className="text-xs text-slate-400 mb-1">กำไร ({ddmm(from)} – {ddmm(to)})</div>
+        <div className="text-xs text-slate-400 mb-1">
+          กำไร ({(!from && !to) ? 'ทั้งหมด' : `${from ? ddmm(from) : 'แรก'} – ${to ? ddmm(to) : 'ปัจจุบัน'}`})
+        </div>
         <div className={`text-4xl font-black ${sum.profit >= 0 ? 'text-brand' : 'text-red-400'}`}>{baht(sum.profit)}</div>
         <div className="text-xs text-slate-500 mt-2 flex gap-3">
           <span>รายได้ {baht(sum.revenue)}</span>
@@ -132,7 +130,7 @@ export default function Dashboard() {
                 {(r.stops || []).map(st => st.location).join(' · ') || r.vehicle || '—'}
               </div>
               <div className="text-[11px] text-slate-500 truncate">
-                {(r.riders || []).map(x => x.riderName).join(', ') || r.principalName}
+                {(r.riders || []).map(x => x.riderName).join(', ') || '—'}
               </div>
             </div>
             <div className="text-right">
