@@ -58,20 +58,6 @@ export interface Run {
   recordedBy: string
 }
 
-// เบิกล่วงหน้า — บัญชีเดินสะพัดต่อ rider
-export type AdvanceKind = 'borrow' | 'deduct'   // เบิก(+หนี้) / หัก(−หนี้)
-export interface Advance {
-  rowIndex: number
-  id: string
-  date: string
-  riderId: string
-  riderName: string
-  kind: AdvanceKind
-  amount: number
-  note: string
-  recordedBy: string
-}
-
 // ใบกำกับภาษี — รายเดือนต่อบริษัทแม่
 export interface Invoice {
   rowIndex: number
@@ -97,7 +83,6 @@ export interface DashboardSummary {
   prevMonthProfit: number
   wageToday: number
   wageWeek: number
-  advanceOutstanding: number   // เบิกค้างรวมทั้งทีม
   runsToday: number
   stopsToday: number
 }

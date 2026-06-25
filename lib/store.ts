@@ -30,7 +30,6 @@ export const store = {
       if (data.runs)       await store.set('runs',       data.runs)
       if (data.riders)     await store.set('riders',     data.riders)
       if (data.principals) await store.set('principals', data.principals)
-      if (data.advances)   await store.set('advances',   data.advances)
       if (data.invoices)   await store.set('invoices',   data.invoices)
 
       return { ok: true, message: `โหลดสำเร็จ: ${data.runs?.length || 0} Run` }

@@ -9,10 +9,28 @@ const SCHEMA = {
   Runs:       ['id','date','principalId','principalName','vehicle','vehicleFee','perStopRate','fuel','stops','riders','stopCount','revenue','wageTotal','cost','profit','recordedBy'],
   Riders:     ['id','name','dailyRate','phone','active','createdAt'],
   Principals: ['id','name','taxId','address','vehicleFee','perStopRate','active'],
-  Advances:   ['id','date','riderId','riderName','kind','amount','note','recordedBy'],
   Invoices:   ['number','date','period','principalId','principalName','principalTaxId','principalAddress','runCount','service','vat','wht','net','recordedBy'],
   Users:      ['id','name','pinHash'],
 };
+
+// คอลัมน์ที่ต้องบังคับเป็น text — กัน Google Sheets แปลงเป็นตัวเลข/วันที่ (เลข 0 นำหาย, period เพี้ยน)
+const TEXT_COLS = {
+  Runs:       ['id','date'],
+  Riders:     ['id','phone','createdAt'],
+  Principals: ['id','taxId'],
+  Invoices:   ['number','date','period','principalId','principalTaxId'],
+  Users:      ['id','name','pinHash'],
+};
+
+function applyTextFormat(sh, name) {
+  const cols = TEXT_COLS[name]; if (!cols) return;
+  const head = SCHEMA[name];
+  const rows = Math.max(sh.getMaxRows(), 1);
+  cols.forEach(function (c) {
+    const ci = head.indexOf(c);
+    if (ci >= 0) sh.getRange(1, ci + 1, rows, 1).setNumberFormat('@');
+  });
+}
 
 // ─── Router ─────────────────────────────────────────────────────
 function doGet(e) {
@@ -30,13 +48,16 @@ function doPost(e) {
   const b = JSON.parse(e.postData.contents);
   const map = {
     addRun:          function () { return addRun(b); },
+    updateRun:       function () { return updateRun(b); },
     deleteRun:       function () { return deleteByCol('Runs', 'id', b.id); },
     addRider:        function () { return addRow('Riders', b); },
     updateRider:     function () { return updateByCol('Riders', 'id', b.id, b); },
+    deleteRider:     function () { return deleteByCol('Riders', 'id', b.id); },
     addPrincipal:    function () { return addRow('Principals', b); },
     updatePrincipal: function () { return updateByCol('Principals', 'id', b.id, b); },
-    addAdvance:      function () { return addRow('Advances', b); },
+    deletePrincipal: function () { return deleteByCol('Principals', 'id', b.id); },
     issueInvoice:    function () { return issueInvoice(b); },
+    deleteInvoice:   function () { return deleteByCol('Invoices', 'number', b.number); },
     verifyLogin:     function () { return verifyLogin(b.username, b.pinHash); },
   };
   const fn = map[b.action];
@@ -58,16 +79,23 @@ function sheetOf(name) {
   if (SCHEMA[name] && sh.getLastRow() === 0) {
     sh.appendRow(SCHEMA[name]);
     sh.setFrozenRows(1);
+    applyTextFormat(sh, name);
   }
   return sh;
 }
 
 // รัน 1 ครั้งหลัง deploy เพื่อสร้างครบ 7 แท็บ + seed users
 function setup() {
-  Object.keys(SCHEMA).forEach(sheetOf);
+  Object.keys(SCHEMA).forEach(function (name) {
+    const sh = sheetOf(name);
+    applyTextFormat(sh, name);   // บังคับ text กับแท็บที่มีอยู่แล้วด้วย
+  });
   // ลบแท็บ default 'Sheet1' ถ้าว่าง
   const def = ss().getSheetByName('Sheet1');
   if (def && def.getLastRow() === 0 && ss().getSheets().length > 1) ss().deleteSheet(def);
+  // เลิกใช้เบิกล่วงหน้า — ลบแท็บ Advances ทิ้งถ้ามี
+  const adv = ss().getSheetByName('Advances');
+  if (adv) ss().deleteSheet(adv);
   // seed users (PIN 1234)
   const u = sheetOf('Users');
   if (u.getLastRow() <= 1) {
@@ -85,8 +113,18 @@ function rowFromObj(name, obj) {
   });
 }
 
+// เขียน 1 แถว — ใช้ setValues ลงเซลล์ที่ตั้ง text format ไว้ก่อน
+// (appendRow จะ coerce "0812..." เป็นเลข 812... แม้ format เป็น text → ห้ามใช้)
 function addRow(name, obj) {
-  sheetOf(name).appendRow(rowFromObj(name, obj));
+  const sh = sheetOf(name);
+  const head = SCHEMA[name];
+  const row = sh.getLastRow() + 1;
+  const tcols = TEXT_COLS[name] || [];
+  tcols.forEach(function (c) {
+    const ci = head.indexOf(c);
+    if (ci >= 0) sh.getRange(row, ci + 1).setNumberFormat('@');
+  });
+  sh.getRange(row, 1, 1, head.length).setValues([rowFromObj(name, obj)]);
   return { ok: true };
 }
 
@@ -120,11 +158,34 @@ function updateByCol(name, col, val, patch) {
   const data = sh.getDataRange().getValues();
   const head = data[0];
   const ci = head.indexOf(col);
+  const tcols = TEXT_COLS[name] || [];
   for (let i = 1; i < data.length; i++) {
     if (String(data[i][ci]) === String(val)) {
       head.forEach(function (h, c) {
-        if (patch[h] !== undefined) sh.getRange(i + 1, c + 1).setValue(patch[h]);
+        if (patch[h] === undefined) return;
+        const cell = sh.getRange(i + 1, c + 1);
+        if (tcols.indexOf(h) >= 0) cell.setNumberFormat('@');   // กันเลข 0 นำหาย
+        cell.setValue(patch[h]);
       });
+      return { ok: true };
+    }
+  }
+  return { ok: false, error: 'not found' };
+}
+
+// แก้ไข Run ทั้งแถว (overwrite by id) — text-safe
+function updateRun(b) {
+  const sh = sheetOf('Runs');
+  const head = SCHEMA['Runs'];
+  const data = sh.getDataRange().getValues();
+  const ci = head.indexOf('id');
+  for (let i = 1; i < data.length; i++) {
+    if (String(data[i][ci]) === String(b.id)) {
+      (TEXT_COLS['Runs'] || []).forEach(function (c) {
+        const k = head.indexOf(c);
+        if (k >= 0) sh.getRange(i + 1, k + 1).setNumberFormat('@');
+      });
+      sh.getRange(i + 1, 1, 1, head.length).setValues([rowFromObj('Runs', b)]);
       return { ok: true };
     }
   }
@@ -152,7 +213,6 @@ function getAll() {
     runs:       runs,
     riders:     readSheet('Riders'),
     principals: readSheet('Principals'),
-    advances:   readSheet('Advances'),
     invoices:   readSheet('Invoices'),
   };
 }
@@ -168,7 +228,7 @@ function issueInvoice(b) {
     const seq = sh.getLastRow();   // มี header 1 แถว → ใบแรก = seq 1
     const number = 'INV' + yy + '-' + ('0000' + seq).slice(-4);
     b.number = number;
-    sh.appendRow(rowFromObj('Invoices', b));
+    addRow('Invoices', b);   // ใช้ setValues+text format (กันเลข 0 นำหายของ taxId/period)
     return { ok: true, number: number };
   } finally {
     lock.releaseLock();

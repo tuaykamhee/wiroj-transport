@@ -11,8 +11,9 @@ description: Runbook สำหรับ "เขียนข้อมูลเข
 - เขียนตรงขึ้น **Google Sheet ผ่าน Apps Script** (action เดียวกับที่แอปใช้) → แอปดึงมาแสดงเองตอน sync (~8 วิ)
 - URL: ดึงจาก `SCRIPT_URL` ใน [lib/store.ts] **เสมอ** (เปลี่ยนเมื่อ redeploy) — ปัจจุบัน:
   `https://script.google.com/macros/s/AKfycbwjD04Tjn1wcz1cxicFQwwWt0ldO1Ej2mOTZ3S6S3ZrQX8YPaNdimSnkudk4ZsmyQX0gA/exec`
-- action (ดู `doPost` ใน [gas/Code.gs]): `addRun`, `deleteRun`, `addRider`, `updateRider`, `addPrincipal`, `updatePrincipal`, `addAdvance`, `issueInvoice`
-- อ่านข้อมูลปัจจุบัน: `GET ?action=getAll` (ใช้ `curl -L`) → คืน {runs, riders, principals, advances, invoices}
+- action (ดู `doPost` ใน [gas/Code.gs]): `addRun`/`updateRun`/`deleteRun`, `addRider`/`updateRider`/`deleteRider`, `addPrincipal`/`updatePrincipal`/`deletePrincipal`, `issueInvoice`/`deleteInvoice`
+- อ่านข้อมูลปัจจุบัน: `GET ?action=getAll` (ใช้ `curl -L`) → คืน {runs, riders, principals, invoices}
+- **ไม่มีเบิกล่วงหน้า (Advances) แล้ว** (เอาออก 2026-06-25)
 
 ## 1. หา id ของ rider / principal ก่อนผูกข้อมูล — ทำก่อนเสมอ
 Run ผูกด้วย `principalId` + `riders[].riderId` และ Advance ผูก `riderId`
@@ -44,16 +45,16 @@ res=$(curl -s -m30 "$loc"); echo "$res"   # ต้องเห็น {"ok":true}
   `riders` (JSON string ของ array `[{riderId,riderName,wage}]`),
   + ฟิลด์คำนวณ `stopCount,revenue,wageTotal,cost,profit`. **คำนวณให้ครบก่อนส่ง** (แอปคำนวณ client-side; ส่งขึ้นชีตต้องใส่เอง):
   `revenue = vehicleFee + stopCount*perStopRate` · `cost = wageTotal + fuel` · `profit = revenue - cost`
-- **addRider**: `id`(R+ts), `name`, `dailyRate`, `phone`, `active`, `createdAt`
-- **addPrincipal**: `id`(P+ts), `name`, `taxId`, `address`, `vehicleFee`, `perStopRate`, `active`
-- **addAdvance**: `id`(A+ts), `date`, `riderId`, `riderName`, `kind`(`borrow`=เบิก/`deduct`=หักคืน), `amount`, `note`
-- **issueInvoice**: เลขรันนิ่งออกฝั่ง server (LockService) — ส่ง draft ไป response คืน `{ok:true,number}`. ปกติให้ user กดในแอปเองดีกว่า (จะได้กระทบยอดเดือนถูก)
+- **addRider**: `id`(R+ts), `name`, `dailyRate`, `phone`, `active`, `createdAt` · phone เป็น **string** (มี 0 นำ)
+- **addPrincipal**: `id`(P+ts), `name`, `taxId`(string 13 หลัก มี 0 นำ), `address`, `vehicleFee`, `perStopRate`, `active`
+- **issueInvoice**: เลขรันนิ่งออกฝั่ง server (LockService) — ส่ง draft ไป response คืน `{ok:true,number}`. ปกติให้ user กดในแอปเองดีกว่า
 - id ตั้งเองรูปแบบ `<prefix><Date.now()>` ให้ไม่ชน
+- ⚠️ phone/taxId ต้องส่งเป็น **string ในเครื่องหมายคำพูด** ("0812...") ไม่งั้นเลข 0 นำหาย
 
-## 5. แก้/ลบข้อมูลที่ใส่ผิด
-- rider/principal: `updateRider`/`updatePrincipal` (+ `id`) — แก้ทับแถวเดิม ส่งแค่ field ที่จะแก้
-- Run: ไม่มี updateRun — ลบด้วย `deleteRun` (+`id`) แล้ว addRun ใหม่
-- Advance: ไม่มี delete — ลงรายการตรงข้าม (เบิกผิด → ลง deduct กลับ)
+## 5. แก้/ลบข้อมูลที่ใส่ผิด (ลบในแอพ = ลบในชีตด้วย)
+- rider/principal: `updateRider`/`updatePrincipal` (+ `id`) แก้ทับ · `deleteRider`/`deletePrincipal` (+`id`) ลบ
+- Run: `updateRun` (ส่งทั้ง record incl stops/riders JSON + ฟิลด์คำนวณ) · `deleteRun` (+`id`)
+- Invoice: `deleteInvoice` (+`number`)
 
 ## 6. ยืนยันผลตอนจบ — เสมอ
 `GET ?action=getAll` ลงไฟล์แล้วอ่านด้วย **Read tool** (อย่า echo ไทยในเทอร์มินัล). เช็ค: จำนวนแถว, ไทยอ่านออก, id/ตัวเลขตรง

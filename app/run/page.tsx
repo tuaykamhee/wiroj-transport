@@ -1,15 +1,18 @@
 'use client'
 import { useEffect, useState } from 'react'
+import { useRouter } from 'next/navigation'
 import { runs, riders as ridersApi, principals as prinApi } from '@/lib/api'
-import type { Rider, Principal, Stop } from '@/types'
+import type { Rider, Principal, Stop, Run } from '@/types'
 
 const baht = (n: number) => '฿' + Math.round(n).toLocaleString('th-TH')
 const today = () => new Date().toISOString().slice(0, 10)
 
 export default function RunPage() {
+  const router = useRouter()
   const [riderList, setRiderList] = useState<Rider[]>([])
   const [prinList, setPrinList]   = useState<Principal[]>([])
 
+  const [editId, setEditId]       = useState<string | null>(null)
   const [date, setDate]           = useState(today())
   const [principalId, setPrincipalId] = useState('')
   const [vehicle, setVehicle]     = useState('')
@@ -23,6 +26,18 @@ export default function RunPage() {
   useEffect(() => {
     ridersApi.getAll().then(rs => setRiderList(rs.filter(r => r.active !== false)))
     prinApi.getAll().then(setPrinList)
+    // โหมดแก้ไข: ?id=<runId> → ดึงข้อมูลเที่ยวมาเติมฟอร์ม
+    const id = new URLSearchParams(window.location.search).get('id')
+    if (id) runs.getAll().then(all => {
+      const r = all.find(x => x.id === id)
+      if (!r) return
+      setEditId(r.id); setDate(r.date); setPrincipalId(r.principalId)
+      setVehicle(r.vehicle || ''); setFuel(String(r.fuel || ''))
+      setStops(r.stops?.length ? r.stops : [{ location: '', pieces: 0, weight: 0 }])
+      const pk: Record<string, number> = {}
+      ;(r.riders || []).forEach(rr => { pk[rr.riderId] = rr.wage })
+      setPicked(pk)
+    })
   }, [])
 
   const prin = prinList.find(p => p.id === principalId)
@@ -55,7 +70,7 @@ export default function RunPage() {
     setSaving(true)
     try {
       const me = JSON.parse(sessionStorage.getItem('wj_user') || '{}')
-      await runs.add({
+      const payload = {
         date, principalId, principalName: prin!.name,
         vehicle, vehicleFee, perStopRate, fuel: Number(fuel) || 0,
         stops: stops.filter(s => s.location.trim()),
@@ -65,7 +80,13 @@ export default function RunPage() {
           wage: Number(wage) || 0,
         })),
         recordedBy: me.name || '',
-      })
+      }
+      if (editId) {
+        await runs.update(editId, payload)
+        router.push('/')          // แก้เสร็จกลับหน้าหลัก
+        return
+      }
+      await runs.add(payload)
       setDone(true)
       setTimeout(() => {
         setStops([{ location: '', pieces: 0, weight: 0 }]); setPicked({})
@@ -78,7 +99,7 @@ export default function RunPage() {
   if (prinList.length === 0 || riderList.length === 0) {
     return (
       <div className="space-y-4">
-        <h1 className="text-xl font-black">กรอกเที่ยววิ่ง</h1>
+        <h1 className="text-xl font-black">{editId ? 'แก้ไขเที่ยววิ่ง' : 'กรอกเที่ยววิ่ง'}</h1>
         <div className="card p-5 text-sm text-slate-400 space-y-2">
           <p>ต้องมีข้อมูลตั้งต้นก่อนกรอกเที่ยว:</p>
           {prinList.length === 0 && <p>• ยังไม่มี <b className="text-white">บริษัทแม่</b> (ไปเพิ่มที่หน้า ใบกำกับ → ตั้งค่า)</p>}
@@ -91,7 +112,7 @@ export default function RunPage() {
 
   return (
     <div className="space-y-4 pb-4">
-      <h1 className="text-xl font-black">กรอกเที่ยววิ่ง</h1>
+      <h1 className="text-xl font-black">{editId ? 'แก้ไขเที่ยววิ่ง' : 'กรอกเที่ยววิ่ง'}</h1>
 
       <div className="card p-4 space-y-3">
         <div className="grid grid-cols-2 gap-3">
@@ -180,7 +201,7 @@ export default function RunPage() {
       </div>
 
       <button onClick={save} disabled={saving || done} className="btn-primary">
-        {done ? '✓ บันทึกแล้ว' : saving ? 'กำลังบันทึก...' : 'บันทึกเที่ยววิ่ง'}
+        {done ? '✓ บันทึกแล้ว' : saving ? 'กำลังบันทึก...' : editId ? 'บันทึกการแก้ไข' : 'บันทึกเที่ยววิ่ง'}
       </button>
     </div>
   )

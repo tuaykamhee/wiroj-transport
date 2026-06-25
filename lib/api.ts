@@ -2,7 +2,7 @@
 // ทุก write: เซฟ local (localStorage) + sync ขึ้น Google Sheets (queue ถ้า offline)
 import { store, syncOrQueue } from './store'
 import type {
-  Rider, Principal, Run, RunRider, Stop, Advance, AdvanceKind,
+  Rider, Principal, Run, RunRider, Stop,
   Invoice, DashboardSummary,
 } from '@/types'
 
@@ -38,14 +38,20 @@ export const riders = {
     return item
   },
 
-  update: async (rowIndex: number, patch: Partial<Rider>) => {
+  update: async (id: string, patch: Partial<Rider>) => {
     const all = await store.get<Rider>('riders')
-    const i = all.findIndex(x => x.rowIndex === rowIndex)
+    const i = all.findIndex(x => x.id === id)
     if (i >= 0) {
       all[i] = { ...all[i], ...patch }
       await store.set('riders', all)
-      sync({ action: 'updateRider', rowIndex, ...patch })
+      sync({ action: 'updateRider', id, ...patch })
     }
+  },
+
+  remove: async (id: string) => {
+    const all = await store.get<Rider>('riders')
+    await store.set('riders', all.filter(x => x.id !== id))
+    sync({ action: 'deleteRider', id })
   },
 }
 
@@ -66,14 +72,20 @@ export const principals = {
     return item
   },
 
-  update: async (rowIndex: number, patch: Partial<Principal>) => {
+  update: async (id: string, patch: Partial<Principal>) => {
     const all = await store.get<Principal>('principals')
-    const i = all.findIndex(x => x.rowIndex === rowIndex)
+    const i = all.findIndex(x => x.id === id)
     if (i >= 0) {
       all[i] = { ...all[i], ...patch }
       await store.set('principals', all)
-      sync({ action: 'updatePrincipal', rowIndex, ...patch })
+      sync({ action: 'updatePrincipal', id, ...patch })
     }
+  },
+
+  remove: async (id: string) => {
+    const all = await store.get<Principal>('principals')
+    await store.set('principals', all.filter(x => x.id !== id))
+    sync({ action: 'deletePrincipal', id })
   },
 }
 
@@ -107,39 +119,21 @@ export const runs = {
     return item
   },
 
-  remove: async (rowIndex: number, id?: string) => {
+  update: async (id: string, input: Partial<Run> & { stops: Stop[]; riders: RunRider[] }) => {
     const all = await store.get<Run>('runs')
-    await store.set('runs', all.filter(x => x.rowIndex !== rowIndex))
-    sync({ action: 'deleteRun', rowIndex, id: id || '' })
-  },
-}
-
-// ── ADVANCES (เบิกล่วงหน้า) ────────────────────────────────────
-export const advances = {
-  getAll: () => store.get<Advance>('advances'),
-
-  add: async (a: Partial<Advance> & { riderId: string; kind: AdvanceKind; amount: number }) => {
-    const all = await store.get<Advance>('advances')
-    const item: Advance = {
-      rowIndex: Date.now(), id: `A${Date.now()}`, date: today(),
-      riderName: '', note: '', recordedBy: '',
-      ...a,
-    }
-    all.unshift(item)
-    await store.set('advances', all)
-    sync({ action: 'addAdvance', ...item })
+    const i = all.findIndex(x => x.id === id)
+    if (i < 0) return
+    let item = computeRun({ ...all[i], ...input } as Run)
+    all[i] = item
+    await store.set('runs', all)
+    sync({ action: 'updateRun', ...item, stops: JSON.stringify(item.stops), riders: JSON.stringify(item.riders) })
     return item
   },
 
-  // ยอดค้างต่อ rider = Σ(เบิก) − Σ(หัก)
-  outstandingByRider: async (): Promise<Record<string, number>> => {
-    const all = await store.get<Advance>('advances')
-    const m: Record<string, number> = {}
-    all.forEach(a => {
-      const d = a.kind === 'borrow' ? a.amount : -a.amount
-      m[a.riderId] = (m[a.riderId] || 0) + d
-    })
-    return m
+  remove: async (id: string) => {
+    const all = await store.get<Run>('runs')
+    await store.set('runs', all.filter(x => x.id !== id))
+    sync({ action: 'deleteRun', id })
   },
 }
 
@@ -177,6 +171,12 @@ export const invoices = {
     await store.set('invoices', all)
     return draft
   },
+
+  remove: async (number: string) => {
+    const all = await store.get<Invoice>('invoices')
+    await store.set('invoices', all.filter(x => x.number !== number))
+    sync({ action: 'deleteInvoice', number })
+  },
 }
 
 // ── USERS ─────────────────────────────────────────────────────
@@ -197,9 +197,7 @@ export const users = {
 
 // ── DASHBOARD SUMMARY (คำนวณในเครื่อง) ─────────────────────────
 export const getSummary = async (): Promise<DashboardSummary> => {
-  const [allRuns, allAdv] = await Promise.all([
-    store.get<Run>('runs'), store.get<Advance>('advances'),
-  ])
+  const allRuns = await store.get<Run>('runs')
   const now   = new Date()
   const thisM = now.toISOString().slice(0, 7)
   const prevM = new Date(now.getFullYear(), now.getMonth() - 1, 1).toISOString().slice(0, 7)
@@ -213,16 +211,12 @@ export const getSummary = async (): Promise<DashboardSummary> => {
   const monthRevenue = monthRuns.reduce((a, r) => a + (r.revenue || 0), 0)
   const monthCost    = monthRuns.reduce((a, r) => a + (r.cost || 0), 0)
 
-  const advanceOutstanding = allAdv.reduce((a, x) =>
-    a + (x.kind === 'borrow' ? x.amount : -x.amount), 0)
-
   return {
     monthRevenue, monthCost,
     monthProfit:     monthRevenue - monthCost,
     prevMonthProfit: prevRuns.reduce((a, r) => a + (r.profit || 0), 0),
     wageToday: todayRuns.reduce((a, r) => a + (r.wageTotal || 0), 0),
     wageWeek:  allRuns.filter(r => r.date >= weekAgo).reduce((a, r) => a + (r.wageTotal || 0), 0),
-    advanceOutstanding,
     runsToday:  todayRuns.length,
     stopsToday: todayRuns.reduce((a, r) => a + (r.stopCount || 0), 0),
   }
